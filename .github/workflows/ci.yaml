@@ -41,24 +41,31 @@ jobs:
         run: terraform validate
 
       # The tests run against a mock AWS provider. They need no AWS account and create nothing.
+      # The steps below run even when an earlier one failed, so one run shows every problem.
       - name: Test the root module
+        if: ${{ !cancelled() }}
         run: terraform test
 
       - name: Test each module
+        if: ${{ !cancelled() }}
         run: |
+          failed=0
           for dir in modules/*/; do
             echo "::group::$dir"
-            terraform -chdir="$dir" init -backend=false -input=false
-            terraform -chdir="$dir" validate
-            terraform -chdir="$dir" test
+            terraform -chdir="$dir" init -backend=false -input=false || failed=1
+            terraform -chdir="$dir" validate || failed=1
+            terraform -chdir="$dir" test || failed=1
             echo "::endgroup::"
           done
+          exit "$failed"
 
       - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6
+        if: ${{ !cancelled() }}
         with:
           tflint_version: v0.66.0
 
       - name: Lint with tflint
+        if: ${{ !cancelled() }}
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
@@ -67,6 +74,7 @@ jobs:
 
       # Advisory: findings are shown in the log but do not fail the job.
       - name: Scan with Checkov
+        if: ${{ !cancelled() }}
         uses: bridgecrewio/checkov-action@b782b35c8411ff565b881fba67ceebdb426d7dc4 # v12
         with:
           directory: .
