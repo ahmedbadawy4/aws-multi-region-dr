@@ -1,0 +1,71 @@
+name: DR drill
+
+# Runs the failover drill against your AWS account. It starts only by hand.
+# Set up before the first run, see docs/runbook.md:
+#   - an IAM role for GitHub OIDC with the policy in the runbook
+#   - a GitHub environment named dr-drill with required reviewers
+#   - environment variables AWS_DRILL_ROLE_ARN, DR_REGION and DRILL_CONFIG
+#     (DRILL_CONFIG is the output of: terraform output -json drill_config)
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to run
+        type: choice
+        options:
+          - status
+          - failover-dry-run
+          - failover
+          - reset-dns
+        default: status
+      force_dns:
+        description: failover only. Also invert the primary health check, so DNS answers with the standby.
+        type: boolean
+        default: false
+      accept_data_loss:
+        description: failover only. Promote even if the replica lag is above the RPO or unknown.
+        type: boolean
+        default: false
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  drill:
+    name: ${{ inputs.action }}
+    runs-on: ubuntu-latest
+    environment: dr-drill
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install boto3
+        run: pip install --require-hashes -r drill/requirements.txt
+
+      - uses: aws-actions/configure-aws-credentials@7474bc4690e29a8392af63c5b98e7449536d5c3a # v4
+        with:
+          role-to-assume: ${{ vars.AWS_DRILL_ROLE_ARN }}
+          aws-region: ${{ vars.DR_REGION }}
+
+      - name: Run the drill
+        env:
+          DRILL_CONFIG: ${{ vars.DRILL_CONFIG }}
+          ACTION: ${{ inputs.action }}
+          FORCE_DNS: ${{ inputs.force_dns }}
+          ACCEPT_DATA_LOSS: ${{ inputs.accept_data_loss }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$DRILL_CONFIG" > drill.json
+          args=()
+          [ "$FORCE_DNS" = "true" ] && args+=(--force-dns)
+          [ "$ACCEPT_DATA_LOSS" = "true" ] && args+=(--accept-data-loss)
+          case "$ACTION" in
+            status)           python drill/dr_drill.py --config drill.json status ;;
+            failover-dry-run) python drill/dr_drill.py --config drill.json failover "${args[@]}" ;;
+            failover)         python drill/dr_drill.py --config drill.json failover --execute "${args[@]}" ;;
+            reset-dns)        python drill/dr_drill.py --config drill.json reset-dns ;;
+          esac

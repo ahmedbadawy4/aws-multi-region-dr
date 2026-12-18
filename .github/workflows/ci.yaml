@@ -1,0 +1,133 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  TF_PLUGIN_CACHE_DIR: ${{ github.workspace }}/.terraform-plugin-cache
+
+jobs:
+  terraform:
+    name: Terraform
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      - name: Create the provider cache folder
+        run: mkdir -p "$TF_PLUGIN_CACHE_DIR"
+
+      - name: Check the formatting
+        run: terraform fmt -check -recursive -diff
+
+      - name: Initialise without the remote state
+        run: terraform init -backend=false
+
+      - name: Validate
+        run: terraform validate
+
+      # The tests run against a mock AWS provider. They need no AWS account and create nothing.
+      # The steps below run even when an earlier one failed, so one run shows every problem.
+      - name: Test the root module
+        if: ${{ !cancelled() }}
+        run: terraform test
+
+      - name: Test each module
+        if: ${{ !cancelled() }}
+        run: |
+          failed=0
+          for dir in modules/*/; do
+            echo "::group::$dir"
+            terraform -chdir="$dir" init -backend=false -input=false || failed=1
+            terraform -chdir="$dir" validate || failed=1
+            terraform -chdir="$dir" test || failed=1
+            echo "::endgroup::"
+          done
+          exit "$failed"
+
+      - uses: terraform-linters/setup-tflint@6ffdbaa3be476b3431f7275c26966ef32ff60337 # v6
+        if: ${{ !cancelled() }}
+        with:
+          tflint_version: v0.66.0
+
+      - name: Lint with tflint
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
+          tflint --recursive --config "$GITHUB_WORKSPACE/.tflint.hcl" --format compact
+
+      # Advisory: findings are shown in the log but do not fail the job.
+      - name: Scan with Checkov
+        if: ${{ !cancelled() }}
+        uses: bridgecrewio/checkov-action@b782b35c8411ff565b881fba67ceebdb426d7dc4 # v12
+        with:
+          directory: .
+          framework: terraform
+          soft_fail: true
+
+  drill:
+    name: Failover drill script
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: drill
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: Install the pinned dependencies
+        run: pip install --require-hashes -r requirements-dev.txt
+
+      - name: Lint
+        run: |
+          ruff check .
+          ruff format --check .
+
+      - name: Type check
+        run: mypy dr_drill.py tests
+
+      - name: Test
+        run: pytest
+
+  pre-commit:
+    name: Pre-commit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - uses: hashicorp/setup-terraform@b9cd54a3c349d3f38e8881555d616ced269862dd # v3
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      # Validate, tflint and tests run in the terraform job. The docs hook needs the
+      # terraform-docs program, so it runs only on a computer where it is installed.
+      - name: Run the format and file hooks
+        env:
+          SKIP: terraform_validate,terraform_tflint,terraform_docs
+        run: |
+          pip install pre-commit
+          pre-commit run --all-files --show-diff-on-failure

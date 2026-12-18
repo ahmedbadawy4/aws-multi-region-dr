@@ -1,0 +1,32 @@
+#cloud-config
+write_files:
+  - path: /opt/dr-sample/app.py
+    permissions: "0755"
+    encoding: b64
+    content: ${app_py_b64}
+  - path: /etc/systemd/system/dr-sample.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=DR sample service
+      After=network.target
+
+      [Service]
+      Environment=APP_REGION=${region}
+      Environment=APP_ROLE=${role}
+      Environment=APP_PORT=${app_port}
+      Environment=DB_HOST=${db_host}
+      Environment=DB_PORT=${db_port}
+      ExecStart=/usr/bin/python3 /opt/dr-sample/app.py
+      Restart=always
+      DynamicUser=yes
+      NoNewPrivileges=yes
+      ProtectSystem=strict
+      ProtectHome=yes
+      PrivateTmp=yes
+
+      [Install]
+      WantedBy=multi-user.target
+runcmd:
+  - systemctl daemon-reload
+  - systemctl enable --now dr-sample.service
