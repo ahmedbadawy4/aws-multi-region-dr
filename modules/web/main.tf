@@ -120,7 +120,7 @@ resource "aws_launch_template" "this" {
 resource "aws_lb" "this" {
   region = var.region
 
-  name                       = substr(var.name, 0, 32)
+  name                       = trimsuffix(substr(var.name, 0, 32), "-")
   load_balancer_type         = "application"
   internal                   = false
   security_groups            = [var.alb_security_group_id]
