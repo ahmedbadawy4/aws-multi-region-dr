@@ -17,8 +17,8 @@ flowchart LR
   asgs --> dbr[("PostgreSQL<br/>read replica")]
   dbp ==>|asynchronous replication| dbr
   dbp -.->|automated backups copied| bk[("Backups in DR region")]
-  key["KMS multi-Region key<br/>primary + replica"] -.-> dbp
-  key -.-> dbr
+  kms["KMS multi-Region key<br/>primary + replica"] -.-> dbp
+  kms -.-> dbr
   sec["Secrets Manager<br/>secret + replica"] -.-> asgp
   sec -.-> asgs
 ```
