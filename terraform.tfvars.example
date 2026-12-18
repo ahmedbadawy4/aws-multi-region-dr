@@ -1,0 +1,12 @@
+application = "shop"
+environment = "dev"
+
+# An existing public hosted zone and a host name inside it.
+zone_id     = "Z0123456789ABCDEFGHIJ"
+record_name = "shop.example.com"
+
+# One ACM certificate for record_name in each region.
+primary_certificate_arn = "arn:aws:acm:eu-west-1:111111111111:certificate/00000000-0000-0000-0000-000000000000"
+dr_certificate_arn      = "arn:aws:acm:eu-central-1:111111111111:certificate/00000000-0000-0000-0000-000000000000"
+
+# The database password is not set here. See the README.
