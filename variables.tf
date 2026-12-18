@@ -47,7 +47,7 @@ variable "dr_vpc_cidr" {
   default     = "10.20.0.0/16"
 
   validation {
-    condition     = !(cidrcontains(var.primary_vpc_cidr, cidrhost(var.dr_vpc_cidr, 0)) || cidrcontains(var.dr_vpc_cidr, cidrhost(var.primary_vpc_cidr, 0)))
+    condition     = sum([for i, o in split(".", cidrhost(var.dr_vpc_cidr, 0)) : tonumber(o) * pow(256, 3 - i)]) + pow(2, 32 - tonumber(split("/", var.dr_vpc_cidr)[1])) <= sum([for i, o in split(".", cidrhost(var.primary_vpc_cidr, 0)) : tonumber(o) * pow(256, 3 - i)]) || sum([for i, o in split(".", cidrhost(var.primary_vpc_cidr, 0)) : tonumber(o) * pow(256, 3 - i)]) + pow(2, 32 - tonumber(split("/", var.primary_vpc_cidr)[1])) <= sum([for i, o in split(".", cidrhost(var.dr_vpc_cidr, 0)) : tonumber(o) * pow(256, 3 - i)])
     error_message = "dr_vpc_cidr must not overlap primary_vpc_cidr."
   }
 }
